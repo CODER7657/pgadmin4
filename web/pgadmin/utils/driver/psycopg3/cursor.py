@@ -18,9 +18,12 @@ import threading
 import weakref
 from collections import OrderedDict
 from flask import g, current_app
+from flask_babel import gettext
 from psycopg import (Cursor as _cursor, AsyncCursor as _async_cursor,
                      AsyncServerCursor as _async_server_cursor,
-                     InterfaceError)
+                     InterfaceError, ProgrammingError)
+from psycopg.errors import error_from_result
+from psycopg.pq import ExecStatus
 from psycopg.rows import dict_row, tuple_row
 from psycopg._encodings import py_codecs as encodings
 from .encoding import configure_driver_encodings
@@ -338,6 +341,29 @@ class AsyncDictCursor(_async_cursor):
 
         return await self.cursor.execute(self, query, params,
                                          prepare=prepare, binary=binary)
+
+    def check_single_statement(self, query):
+        """
+        Raise an error unless the query is one valid statement. The server
+        parses it here without running it, and refuses to do that for more
+        than one statement.
+        """
+        # poll() needs the query to find the position of an error.
+        self._query = self._convert_query(query)
+        with _connection_lock(self.connection):
+            result = self.connection.pgconn.prepare(b'', query)
+        if result.status == ExecStatus.COMMAND_OK:
+            return
+
+        error = error_from_result(result, self.connection.info.encoding)
+        # The message may be translated, so look at where it comes from.
+        if error.sqlstate == '42601' and \
+                error.diag.source_function == 'exec_parse_message':
+            raise ProgrammingError(gettext(
+                'Only one statement can be explained at a time, so nothing '
+                'was run. Select a single statement and try again.'
+            )) from error
+        raise error
 
     def executemany(self, query, params=None):
         """

@@ -112,6 +112,7 @@ class StartRunningQuery:
                 effective_sql_statement,
                 trans_id,
                 transaction_object,
+                explain=bool(sql.get('explain_plan')),
             )
 
             can_edit = transaction_object.can_edit()
@@ -143,7 +144,8 @@ class StartRunningQuery:
             conn_id = new_conn_id(_CONN_ID_PREFIX)
         self.connection_id = conn_id
 
-    def __execute_query(self, conn, session_obj, sql, trans_id, trans_obj):
+    def __execute_query(self, conn, session_obj, sql, trans_id, trans_obj,
+                        explain=False):
         # on successful connection set the connection id to the
         # transaction object
         if hasattr(trans_obj, 'set_connection_id'):
@@ -183,7 +185,7 @@ class StartRunningQuery:
                     else:
                         _, _ = conn.execute_async(
                             sql, server_cursor=trans_obj.server_cursor,
-                            bytea_as_hex=bytea_as_hex)
+                            bytea_as_hex=bytea_as_hex, explain=explain)
                         # If the transaction aborted for some reason and
                         # Auto RollBack is True then issue a rollback
                         # to cleanup.

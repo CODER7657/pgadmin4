@@ -1594,7 +1594,8 @@ WHERE db.datname = current_database()""")
                 print("EXception==", str(e))
 
     def execute_async(self, query, params=None, formatted_exception_msg=True,
-                      server_cursor=False, bytea_as_hex=False):
+                      server_cursor=False, bytea_as_hex=False,
+                      explain=False):
         """
         This function executes the given query asynchronously and returns
         result.
@@ -1607,6 +1608,8 @@ WHERE db.datname = current_database()""")
             server_cursor: if True then use a server side cursor
             bytea_as_hex: if True, and the connection uses the binary
             placeholder, return bytea values as hex text instead
+            explain: if True, the query is a statement with EXPLAIN in front;
+            refuse it if more statements follow, as those would be run
         """
         self.__async_cursor = None
         self.__async_query_error = None
@@ -1652,6 +1655,10 @@ WHERE db.datname = current_database()""")
             self.__notices = []
             self.__notifies = []
             self.execution_aborted = False
+            if explain:
+                cur.check_single_statement(query)
+                # The server sends these again when the query is run.
+                self.__notices = []
             cur.execute(query, params)
         except psycopg.Error as pe:
             errmsg = self._formatted_exception_msg(pe, formatted_exception_msg)
